@@ -361,10 +361,12 @@ func extract_and_upgrade_prop_library() -> void:
 	_register_tree_foliage_variant("Prop_PalmTree", "Prop_PalmLush",
 		make_foliage_mat(TEX_PINNATE_FROND, Color(1.18, 1.14, 0.78), 0.24))
 
-	# Build distinct compound 3D meshes for Harvestable Shoreline Cattail Reed Clumps & Giant Fibrous Bracken Ferns!
+	# Build distinct compound 3D meshes for Harvestable Shoreline Cattail Reed Clumps, Giant Fibrous Bracken Ferns & Flint Outcrops!
 	prop_meshes["Prop_HarvestReedClump"] = build_compound_reed_clump_mesh()
 	prop_meshes["Prop_GiantFiberFern"] = build_giant_fiber_fern_mesh(Color(0.96, 1.12, 0.84), 0.22)
 	prop_meshes["Prop_SporeFiberFern"] = build_giant_fiber_fern_mesh(Color(0.58, 1.32, 1.36), 0.24)
+	prop_meshes["Prop_FlintCobbleBed"] = build_flint_outcrop_mesh(false)
+	prop_meshes["Prop_ObsidianFlintNode"] = build_flint_outcrop_mesh(true)
 
 func build_compound_reed_clump_mesh() -> ArrayMesh:
 	var st := SurfaceTool.new()
@@ -433,6 +435,86 @@ func build_giant_fiber_fern_mesh(tint: Color, wind: float) -> ArrayMesh:
 	var mesh := st.commit()
 	var fern_mat := make_foliage_mat(TEX_PINNATE_FROND, tint, wind, false)
 	mesh.surface_set_material(0, fern_mat)
+	return mesh
+
+func _append_faceted_nodule(st: SurfaceTool, center: Vector3, radii: Vector3, yaw: float, tilt: float, sharp_top: bool) -> void:
+	var segs := 7
+	var b_rot := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt)
+	var bot := center + b_rot * Vector3(0.0, -radii.y * 0.75, 0.0)
+	var top := center + b_rot * Vector3(0.0, radii.y * (1.28 if sharp_top else 0.92), 0.0)
+	var ring_lo: Array[Vector3] = []
+	var ring_hi: Array[Vector3] = []
+	for i in range(segs):
+		var a := float(i) * (TAU / float(segs))
+		var asym := 0.86 + 0.24 * sin(float(i) * 2.3 + yaw)
+		var c := cos(a) * asym
+		var s := sin(a) * asym
+		ring_lo.append(center + b_rot * Vector3(c * radii.x, -radii.y * 0.18, s * radii.z))
+		var hi_taper := 0.42 if sharp_top else 0.66
+		ring_hi.append(center + b_rot * Vector3(c * radii.x * hi_taper, radii.y * 0.48, s * radii.z * hi_taper))
+	for i in range(segs):
+		var ni := (i + 1) % segs
+		var a0 := ring_lo[i]
+		var a1 := ring_lo[ni]
+		var b0 := ring_hi[i]
+		var b1 := ring_hi[ni]
+		var n_side := (a1 - a0).cross(b0 - a0).normalized()
+		if n_side.length_squared() < 0.01:
+			n_side = Vector3.UP
+		st.set_normal(n_side); st.set_uv(Vector2(0, 1)); st.add_vertex(a0)
+		st.set_normal(n_side); st.set_uv(Vector2(1, 1)); st.add_vertex(a1)
+		st.set_normal(n_side); st.set_uv(Vector2(1, 0)); st.add_vertex(b1)
+		st.set_normal(n_side); st.set_uv(Vector2(0, 1)); st.add_vertex(a0)
+		st.set_normal(n_side); st.set_uv(Vector2(1, 0)); st.add_vertex(b1)
+		st.set_normal(n_side); st.set_uv(Vector2(0, 0)); st.add_vertex(b0)
+		var n_top := (b1 - top).cross(b0 - top).normalized()
+		if n_top.length_squared() < 0.01:
+			n_top = Vector3.UP
+		st.set_normal(n_top); st.set_uv(Vector2(0.5, 0.5)); st.add_vertex(top)
+		st.set_normal(n_top); st.set_uv(Vector2(0, 0)); st.add_vertex(b0)
+		st.set_normal(n_top); st.set_uv(Vector2(1, 0)); st.add_vertex(b1)
+		var n_bot := (a0 - bot).cross(a1 - bot).normalized()
+		if n_bot.length_squared() < 0.01:
+			n_bot = Vector3.DOWN
+		st.set_normal(n_bot); st.set_uv(Vector2(0.5, 0.5)); st.add_vertex(bot)
+		st.set_normal(n_bot); st.set_uv(Vector2(1, 1)); st.add_vertex(a1)
+		st.set_normal(n_bot); st.set_uv(Vector2(0, 1)); st.add_vertex(a0)
+
+func build_flint_outcrop_mesh(is_obsidian: bool) -> ArrayMesh:
+	var mesh := ArrayMesh.new()
+	# Surface 0: Weathered chalk-limestone gravel bed / volcanic basalt cradle
+	var st_bed := SurfaceTool.new()
+	st_bed.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var bed_cobbles := [
+		{"c": Vector3(0.0, -0.06, 0.0), "r": Vector3(0.76, 0.34, 0.68), "y": 0.2, "t": 0.06},
+		{"c": Vector3(0.46, -0.08, 0.28), "r": Vector3(0.42, 0.26, 0.36), "y": 1.1, "t": -0.10},
+		{"c": Vector3(-0.44, -0.07, 0.22), "r": Vector3(0.40, 0.25, 0.38), "y": 2.3, "t": 0.12},
+		{"c": Vector3(0.10, -0.08, -0.46), "r": Vector3(0.44, 0.24, 0.35), "y": 3.7, "t": -0.08},
+	]
+	for cb: Dictionary in bed_cobbles:
+		_append_faceted_nodule(st_bed, cb["c"], cb["r"], float(cb["y"]), float(cb["t"]), false)
+	st_bed.commit(mesh)
+	var bed_mat := make_rock_mat(Color(0.38, 0.39, 0.44) if is_obsidian else Color(1.06, 1.00, 0.88), 0.06 if is_obsidian else 0.18, 0.56)
+	mesh.surface_set_material(0, bed_mat)
+
+	# Surface 1: Glossy conchoidal fractured dark flint & chert / obsidian blades jutting upward
+	var st_flint := SurfaceTool.new()
+	st_flint.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var shards := [
+		{"c": Vector3(-0.04, 0.18, 0.02), "r": Vector3(0.34, 0.44, 0.26), "y": 0.4, "t": 0.18},
+		{"c": Vector3(0.30, 0.12, -0.12), "r": Vector3(0.26, 0.36, 0.22), "y": 1.9, "t": -0.24},
+		{"c": Vector3(-0.28, 0.11, -0.18), "r": Vector3(0.25, 0.33, 0.21), "y": 3.4, "t": 0.22},
+		{"c": Vector3(0.14, 0.09, 0.30), "r": Vector3(0.24, 0.29, 0.20), "y": 4.8, "t": -0.16},
+		{"c": Vector3(-0.34, 0.08, 0.26), "r": Vector3(0.20, 0.25, 0.18), "y": 5.5, "t": 0.15},
+	]
+	for sh: Dictionary in shards:
+		_append_faceted_nodule(st_flint, sh["c"], sh["r"], float(sh["y"]), float(sh["t"]), true)
+	st_flint.commit(mesh)
+	var flint_mat := StandardMaterial3D.new()
+	flint_mat.albedo_color = Color("#181d26") if is_obsidian else Color("#2d3642")
+	flint_mat.roughness = 0.18 if is_obsidian else 0.28
+	flint_mat.metallic = 0.28 if is_obsidian else 0.18
+	mesh.surface_set_material(1, flint_mat)
 	return mesh
 
 func _register_tree_foliage_variant(src_key: String, dst_key: String, new_leaf_mat: ShaderMaterial) -> void:
@@ -2881,6 +2963,48 @@ func populate_resources() -> void:
 		if float(c_fp["center"]) > WATER_Y + 0.5 and float(c_fp["span"]) <= 1.65 and not is_near_explorer_ruin(cx, cz, 8.0) and not is_in_lava_hazard(cx, cz, 3.5):
 			spawn_resource_node("crystal_outcrop", cx, cz)
 
+	# Starter Sanctuary & River-Ford Flint Cobble Beds (so early-game survivors immediately find Flint near spawn!)
+	for sp_fl: Vector2 in [Vector2(-3.8, 13.5), Vector2(6.4, 15.2), Vector2(-13.5, 9.5), Vector2(14.2, 18.8)]:
+		spawn_resource_node("flint_deposit", sp_fl.x, sp_fl.y)
+
+	# Abundant Riverbank Chert/Flint Shingle Beds, Lagoon/Atoll Cobbles, Trailside Nodules & Volcanic Obsidian-Flint Outcrops!
+	for _i in range(360):
+		var fl_x := 0.0
+		var fl_z := 0.0
+		var fl_zone := rng.randf()
+		if fl_zone < 0.38:
+			# Lower & Upper River gravel bars and cobble banks
+			if rng.randf() < 0.78:
+				fl_x = rng.randf_range(-380.0, 82.0)
+				var side_fl := -1.0 if rng.randf() < 0.5 else 1.0
+				fl_z = river_center_z(fl_x) + side_fl * rng.randf_range(6.4, 16.5)
+			else:
+				fl_x = rng.randf_range(110.0, 336.0)
+				var u_side_fl := -1.0 if rng.randf() < 0.5 else 1.0
+				fl_z = upper_river_center_z(fl_x) + u_side_fl * rng.randf_range(8.2, 14.5)
+		elif fl_zone < 0.54:
+			# Lagoon & Atoll shingle beaches
+			var l_ang_f := rng.randf_range(0.0, TAU)
+			var l_rad_f := rng.randf_range(38.0, 82.0)
+			fl_x = LAGOON_CENTER.x + cos(l_ang_f) * (l_rad_f * 1.35)
+			fl_z = LAGOON_CENTER.y + sin(l_ang_f) * l_rad_f
+		elif fl_zone < 0.78:
+			# Volcanic Badlands & Mount Ignis Obsidian-Flint talus slopes
+			fl_x = rng.randf_range(-375.0, 365.0)
+			fl_z = rng.randf_range(-378.0, -85.0)
+		else:
+			# Inland rocky hillsides, cliff talus & explorer trail shoulders across all biomes
+			fl_x = rng.randf_range(-378.0, 375.0)
+			fl_z = rng.randf_range(-90.0, 372.0)
+
+		if is_in_any_water_channel(fl_x, fl_z, 0.45): continue
+		if Vector2(fl_x - (-30.0), fl_z - river_center_z(-30.0)).length() < 8.5: continue
+		if Vector2(fl_x - FROZEN_TARN_CENTER.x, fl_z - FROZEN_TARN_CENTER.y).length() < 19.0: continue
+		if is_near_explorer_ruin(fl_x, fl_z, 7.5) or is_in_lava_hazard(fl_x, fl_z, 3.4): continue
+		var fl_fp := terrain_footprint_stats(fl_x, fl_z, 0.95)
+		if float(fl_fp["center"]) < WATER_Y + 0.05 or float(fl_fp["span"]) > 1.85: continue
+		spawn_resource_node("flint_deposit", fl_x, fl_z)
+
 func snap_to_gentle_ledge(x: float, z: float, radius := 1.30) -> Vector2:
 	var best := Vector2(x, z)
 	var best_span := float(terrain_footprint_stats(x, z, radius)["span"])
@@ -2931,7 +3055,7 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 		body.collision_layer = 2
 		body.collision_mask = 0
 		body.set_meta("hp", 3)
-		body.set_meta("label", "Primeval Fern & Wild Berry Shrub [Press E or LMB to Gather Berries & Fiber]")
+		body.set_meta("label", "Berry Bush [E / LMB: Berries & Fiber]")
 		body.set_meta("mesh_key", "Prop_BerryFernBush")
 		var mi := MeshInstance3D.new()
 		mi.mesh = prop_meshes.get("Prop_BerryFernBush")
@@ -2952,7 +3076,7 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 		body.collision_layer = 2
 		body.collision_mask = 0
 		body.set_meta("hp", 3)
-		body.set_meta("label", "Shoreline Cattail & Papyrus Reeds [Press E or LMB to Gather Abundant Plant Fiber & Thatch]")
+		body.set_meta("label", "Reeds [E / LMB: Fiber & Thatch]")
 		body.set_meta("mesh_key", "Prop_HarvestReedClump")
 		var mi := MeshInstance3D.new()
 		mi.mesh = prop_meshes.get("Prop_HarvestReedClump")
@@ -2977,7 +3101,7 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 		var is_spore_fn := (bw_fn.b > 0.35) or (Vector2(x - 134.0, z - 104.0).length() < 48.0) or (Vector2(x - CENOTE_CENTER.x, z - CENOTE_CENTER.y).length() < 78.0)
 		body.set_meta("is_spore_fern", is_spore_fn)
 		body.set_meta("hp", 3)
-		body.set_meta("label", "Bioluminescent Fibrous Spore-Fern [Press E or LMB to Strip Plant Fiber & Cavespores]" if is_spore_fn else "Giant Fibrous Bracken Fern [Press E or LMB to Strip Abundant Plant Fiber]")
+		body.set_meta("label", "Glowing Fern [E / LMB: Fiber & Spores]" if is_spore_fn else "Fern [E / LMB: Fiber]")
 		var f_key := "Prop_SporeFiberFern" if is_spore_fn else "Prop_GiantFiberFern"
 		body.set_meta("mesh_key", f_key)
 		var mi := MeshInstance3D.new()
@@ -3033,13 +3157,13 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 			else:
 				sc_y = rng.randf_range(1.02, 1.42) * alt_damp
 			sc_y = maxf(0.77, sc_y)
-			body.set_meta("label", "Snow-Laden Alpine Evergreen [Chop for Dense Timber & Evergreen Boughs]")
+			body.set_meta("label", "Pine Tree [Chop: Wood & Thatch]")
 
 		elif is_burnt and prop_meshes.has("Prop_BurntTree"):
 			mesh_name = "Prop_BurntTree"
 			sc_y = rng.randf_range(1.01, 1.84)
 			hp_val = 4
-			body.set_meta("label", "Charred Volcanic Deadwood [Chop for Charred Wood, Thatch & Sulfur Ash]")
+			body.set_meta("label", "Burnt Tree [Chop: Wood & Sulfur]")
 
 		elif is_redwood:
 			mesh_name = "Prop_RedwoodTree"
@@ -3049,7 +3173,7 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 			else:
 				sc_y = lerpf(1.18, 1.74, bw_t.r) * rng.randf_range(0.95, 1.22)
 				hp_val = 8
-			body.set_meta("label", "Titan Amber Redwood [Chop for Abundant Wood, Thatch & Fossil Amber]")
+			body.set_meta("label", "Redwood Tree [Chop: Wood & Amber]")
 
 		elif is_palm:
 			mesh_name = "Prop_PalmLush" if rng.randf() < 0.45 and prop_meshes.has("Prop_PalmLush") else "Prop_PalmTree"
@@ -3058,13 +3182,11 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 				sc_y = rng.randf_range(1.72, 2.26)
 				crown_aspect = rng.randf_range(0.74, 0.94)
 				hp_val = 6
-				body.set_meta("label", "Towering Royal King Palm [Chop for Timber, Thatch & Abundant Plant Fiber]")
 			elif is_sapling_tier:
 				sc_y = rng.randf_range(0.99, 1.22)
-				body.set_meta("label", "Young Coastal Cove Palm [Chop for Wood, Thatch & Plant Fiber]")
 			else:
 				sc_y = rng.randf_range(1.24, 1.68)
-				body.set_meta("label", "Tropical Cove Palm [Chop for Wood, Thatch & Plant Fiber]")
+			body.set_meta("label", "Palm Tree [Chop: Wood, Thatch & Fiber]")
 
 		elif is_emergent_tier:
 			# Sauropod-Browse High-Canopy Giants (21m - 36m!) outside the Redwoods!
@@ -3077,21 +3199,21 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 				sc_y = rng.randf_range(1.16, 1.80) # 23.5m .. 36.5m Jurassic Monkey-Puzzle Umbrella Giant!
 				crown_aspect = rng.randf_range(0.84, 1.12)
 				hp_val = 7
-				body.set_meta("label", "Jurassic Monkey-Puzzle Araucaria [Sauropod Canopy Giant — Chop for Prime Timber & Amber]")
+				body.set_meta("label", "Tall Pine [Chop: Wood & Amber]")
 			elif em_pick < clampf(0.76 + warm_bias * 0.18, 0.60, 0.88) and prop_meshes.has("Prop_CanopyBanyanTree"):
 				is_banyan = true
 				mesh_name = "Prop_CanopyBanyanDeep" if (rng.randf() < 0.44 and prop_meshes.has("Prop_CanopyBanyanDeep")) else "Prop_CanopyBanyanTree"
 				sc_y = rng.randf_range(1.12, 1.80) # 21.5m .. 34.5m Buttressed Kapok / Savanna Canopy Giant!
 				crown_aspect = rng.randf_range(0.88, 1.18)
 				hp_val = 7
-				body.set_meta("label", "Emergent Savanna-Kapok Canopy Tree [Sauropod Browse Crown — Chop for Abundant Wood, Thatch & Fiber]")
+				body.set_meta("label", "Canopy Tree [Chop: Wood & Thatch]")
 			elif prop_meshes.has("Prop_GoldenGinkgoTree"):
 				is_ginkgo = true
 				mesh_name = "Prop_GoldenGinkgoAmber" if (rng.randf() < 0.42 and prop_meshes.has("Prop_GoldenGinkgoAmber")) else "Prop_GoldenGinkgoTree"
 				sc_y = rng.randf_range(1.30, 1.75) # 22.5m .. 30.2m Ancient Golden Ginkgo Giant!
 				crown_aspect = rng.randf_range(0.85, 1.14)
 				hp_val = 6
-				body.set_meta("label", "Ancient Golden Ginkgo Giant [High Sauropod Browse — Chop for Hardwood & Thatch]")
+				body.set_meta("label", "Ginkgo Tree [Chop: Wood & Thatch]")
 
 		else:
 			# Diverse Understory & Mid-Canopy Woodland Mix (10.6m saplings .. 25m old-growth firs, river-oaks, acacias & ginkgos!)
@@ -3102,7 +3224,7 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 				is_ginkgo = true
 				mesh_name = "Prop_GoldenGinkgoAmber" if (rng.randf() < 0.38 and prop_meshes.has("Prop_GoldenGinkgoAmber")) else "Prop_GoldenGinkgoTree"
 				sc_y = rng.randf_range(0.78, 1.02) if is_sapling_tier else rng.randf_range(1.04, 1.38)
-				body.set_meta("label", "Primeval Golden Ginkgo [Chop for Hardwood & Fan-Leaf Thatch]")
+				body.set_meta("label", "Ginkgo Tree [Chop: Wood & Thatch]")
 			elif sp_roll < ginkgo_chance + broadleaf_chance:
 				var br_var := rng.randf()
 				if br_var < 0.34 and prop_meshes.has("Prop_BroadleafSpring"):
@@ -3112,11 +3234,11 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 				else:
 					mesh_name = "Prop_BroadleafTree"
 				sc_y = rng.randf_range(0.99, 1.28) if is_sapling_tier else rng.randf_range(1.32, 2.18)
-				body.set_meta("label", "Spreading River-Oak & Mimosa [Chop for Hardwood, Thatch & Bark Fiber]")
+				body.set_meta("label", "Acacia Tree [Chop: Wood & Thatch]" if mesh_name == "Prop_BroadleafAcacia" else "Oak Tree [Chop: Wood & Thatch]")
 			else:
 				mesh_name = "Prop_ConiferBlue" if (rng.randf() < 0.42 and prop_meshes.has("Prop_ConiferBlue")) else "Prop_ConiferTree"
 				sc_y = rng.randf_range(0.79, 1.08) if is_sapling_tier else rng.randf_range(1.14, 1.88)
-				body.set_meta("label", "Highland Primeval Fir [Chop for Dense Timber & Thatch]")
+				body.set_meta("label", "Fir Tree [Chop: Wood & Thatch]")
 
 		var sc_xz := sc_y * crown_aspect
 		var tree_mesh_res := prop_meshes.get(mesh_name) as Mesh
@@ -3154,7 +3276,7 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 		body.collision_mask = 0
 		var is_metal := (res_type == "metal_vein")
 		body.set_meta("hp", 6 if is_metal else 4)
-		body.set_meta("label", "Basalt Iron & Sulfur Vein [Mine with Pick for Metal Ore & Sulfur Mutagen]" if is_metal else "Mossy Stratified Boulder [Mine for Stone & Flint]")
+		body.set_meta("label", "Metal Vein [Mine: Metal Ore & Sulfur]" if is_metal else "Rock [Mine: Stone & Flint]")
 
 		var rock_key := "Prop_MetalSulfurVein" if is_metal else "Prop_CragBoulder"
 		body.set_meta("mesh_key", rock_key)
@@ -3186,8 +3308,8 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 		var is_spore := in_grotto or in_frostpeak or (rng.randf() < 0.48)
 		body.set_meta("is_spore", is_spore)
 		body.set_meta("hp", 5)
-		var crys_lbl := "Glacial Ice-Crystal Cluster [Mine for Primeval Crystal & Cryo-Spore Mutagen]" if in_frostpeak else (
-			"Bioluminescent Crystal Cluster [Mine for Primeval Crystal & Cavespore Mutagen]" if is_spore else "Amber Crystal Cluster [Mine for Primeval Crystal & Amber Resin]"
+		var crys_lbl := "Ice Crystal [Mine: Crystal & Spores]" if in_frostpeak else (
+			"Glowing Crystal [Mine: Crystal & Spores]" if is_spore else "Crystal [Mine: Crystal & Amber]"
 		)
 		body.set_meta("label", crys_lbl)
 
@@ -3210,6 +3332,33 @@ func spawn_resource_node(res_type: String, x: float, z: float, force_emergent :=
 		shp.radius = 1.0 * sc
 		col.shape = shp
 		col.position = Vector3(0, 0.78 * sc + extra_sink * 0.45, 0)
+		body.add_child(col)
+
+	elif res_type == "flint_deposit":
+		body.collision_layer = 2
+		body.collision_mask = 0
+		var bw_fl := biome_weights_at(x, z, y)
+		var is_obs := bw_fl.g > 0.32
+		body.set_meta("is_obsidian", is_obs)
+		body.set_meta("hp", 3)
+		body.set_meta("label", "Obsidian Rock [E / Mine: Flint & Sulfur]" if is_obs else "Flint Rock [E / Mine: Flint]")
+		var fl_key := "Prop_ObsidianFlintNode" if is_obs else "Prop_FlintCobbleBed"
+		body.set_meta("mesh_key", fl_key)
+		var mi := MeshInstance3D.new()
+		mi.mesh = prop_meshes.get(fl_key)
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var sc := rng.randf_range(0.88, 1.30)
+		mi.scale = Vector3(sc, sc * rng.randf_range(0.88, 1.18), sc)
+		body.add_child(mi)
+
+		var extra_sink := orient_and_embed_mineral_node(body, x, z, 0.72 * sc, 0.30 * sc)
+		body.set_meta("footprint_r", 0.72 * sc)
+
+		var col := CollisionShape3D.new()
+		var shp := SphereShape3D.new()
+		shp.radius = 0.96 * sc
+		col.shape = shp
+		col.position = Vector3(0, 0.34 * sc + extra_sink * 0.4, 0)
 		body.add_child(col)
 
 	resources_root.add_child(body)
@@ -3350,7 +3499,7 @@ func hit_resource_node(res_node: Node3D, tool_id: String, bonus_mult := 1.0) -> 
 
 	match res_type:
 		"bush":
-			SoundFX.play_3d("bush_rustle", res_node.global_position + Vector3(0, 0.6, 0), -4.0, rng.randf_range(0.92, 1.12), 28.0)
+			SoundFX.play_3d("bush_rustle", res_node.global_position + Vector3(0, 0.6, 0), -9.5, rng.randf_range(0.94, 1.08), 22.0)
 			var blade_fib := 1.45 if (is_axe or is_pick or tool_id in ["spear", "metal_spear"]) else 1.0
 			GameState.add_item("berries", maxi(1, int(round(2.4 * bonus_mult))))
 			GameState.add_item("fiber", maxi(2, int(round(2.8 * bonus_mult * blade_fib))))
@@ -3360,13 +3509,13 @@ func hit_resource_node(res_node: Node3D, tool_id: String, bonus_mult := 1.0) -> 
 				GameState.add_item("sweet_berries", maxi(1, int(round(1.5 * bonus_mult))))
 			GameState.grant_xp(5.5)
 		"reed_clump":
-			SoundFX.play_3d("bush_rustle", res_node.global_position + Vector3(0, 0.9, 0), -3.5, rng.randf_range(0.84, 1.04), 30.0)
+			SoundFX.play_3d("bush_rustle", res_node.global_position + Vector3(0, 0.9, 0), -9.0, rng.randf_range(0.86, 1.00), 24.0)
 			var reed_tool := 1.75 if (is_axe or is_pick or tool_id in ["spear", "metal_spear"]) else 1.0
 			GameState.add_item("fiber", maxi(3, int(round(4.5 * bonus_mult * reed_tool))))
 			GameState.add_item("thatch", maxi(1, int(round(1.6 * bonus_mult))))
 			GameState.grant_xp(6.0)
 		"fiber_fern":
-			SoundFX.play_3d("bush_rustle", res_node.global_position + Vector3(0, 0.6, 0), -3.8, rng.randf_range(0.96, 1.16), 28.0)
+			SoundFX.play_3d("bush_rustle", res_node.global_position + Vector3(0, 0.6, 0), -9.2, rng.randf_range(0.96, 1.10), 22.0)
 			var fern_tool := 1.70 if (is_axe or is_pick or tool_id in ["spear", "metal_spear"]) else 1.0
 			GameState.add_item("fiber", maxi(3, int(round(4.2 * bonus_mult * fern_tool))))
 			if bool(res_node.get_meta("is_spore_fern", false)) and rng.randf() < 0.28:
@@ -3375,7 +3524,7 @@ func hit_resource_node(res_node: Node3D, tool_id: String, bonus_mult := 1.0) -> 
 				GameState.add_item("narcoberries", maxi(1, int(round(bonus_mult))))
 			GameState.grant_xp(6.0)
 		"tree":
-			SoundFX.play_3d("wood_chop", res_node.global_position + Vector3(0, 1.2, 0), -2.0, rng.randf_range(0.92, 1.08), 42.0)
+			SoundFX.play_3d("wood_chop", res_node.global_position + Vector3(0, 1.2, 0), -6.5, rng.randf_range(0.92, 1.06), 34.0)
 			var giant_bonus := 1.28 if bool(res_node.get_meta("is_sauropod_canopy", false)) else 1.0
 			var wood_amt := maxi(1, int(round((2.7 if is_axe else 1.5) * total_m * 0.7 * giant_bonus)))
 			var thatch_amt := maxi(1, int(round((2.5 if is_pick else 1.4) * total_m * 0.7 * giant_bonus)))
@@ -3391,25 +3540,35 @@ func hit_resource_node(res_node: Node3D, tool_id: String, bonus_mult := 1.0) -> 
 				GameState.add_item("sulfur", 1)
 			GameState.grant_xp(7.5)
 		"rock":
-			SoundFX.play_3d("stone_mine", res_node.global_position + Vector3(0, 0.8, 0), -2.5, rng.randf_range(0.92, 1.08), 38.0)
+			SoundFX.play_3d("stone_mine", res_node.global_position + Vector3(0, 0.8, 0), -6.5, rng.randf_range(0.92, 1.08), 32.0)
 			var stone_amt := maxi(1, int(round((2.5 if is_axe else 1.5) * total_m * 0.7)))
-			var flint_amt := maxi(1, int(round((2.5 if is_pick else 1.0) * total_m * 0.7)))
+			var flint_amt := maxi(2, int(round((3.4 if is_pick else 1.6) * total_m * 0.75)))
 			GameState.add_item("stone", stone_amt)
-			if tool_id != "" or rng.randf() < 0.45:
-				GameState.add_item("flint", flint_amt)
+			GameState.add_item("flint", flint_amt)
 			GameState.grant_xp(7.5)
+		"flint_deposit":
+			SoundFX.play_3d("stone_mine", res_node.global_position + Vector3(0, 0.4, 0), -7.5, rng.randf_range(1.02, 1.16), 28.0)
+			var fl_yield := maxi(3, int(round((4.2 if is_pick else 2.5) * total_m * 0.85)))
+			GameState.add_item("flint", fl_yield)
+			GameState.add_item("stone", maxi(1, int(round(bonus_mult))))
+			if bool(res_node.get_meta("is_obsidian", false)) and rng.randf() < 0.40:
+				GameState.add_item("sulfur", 1)
+			GameState.grant_xp(7.0)
 		"metal_vein":
-			SoundFX.play_3d("metal_clink", res_node.global_position + Vector3(0, 0.9, 0), -2.5, rng.randf_range(0.92, 1.04), 40.0)
+			SoundFX.play_3d("metal_clink", res_node.global_position + Vector3(0, 0.9, 0), -7.0, rng.randf_range(0.92, 1.04), 34.0)
 			var ore_amt := maxi(1, int(round((2.2 if is_pick else 1.0) * total_m * 0.75)))
+			var vein_flint := maxi(1, int(round((2.0 if is_pick else 1.0) * total_m * 0.65)))
 			GameState.add_item("metal_ore", ore_amt)
+			GameState.add_item("flint", vein_flint)
 			GameState.add_item("stone", 1)
 			if rng.randf() < 0.65:
 				GameState.add_item("sulfur", maxi(1, int(round(bonus_mult))))
 			GameState.grant_xp(12.0)
 		"crystal_outcrop":
-			SoundFX.play_3d("metal_clink", res_node.global_position + Vector3(0, 0.9, 0), -2.5, rng.randf_range(1.14, 1.28), 40.0)
+			SoundFX.play_3d("metal_clink", res_node.global_position + Vector3(0, 0.9, 0), -7.5, rng.randf_range(1.06, 1.18), 34.0)
 			var crys_amt := maxi(1, int(round((1.8 if is_pick else 1.0) * total_m * 0.75)))
 			GameState.add_item("crystal", crys_amt)
+			GameState.add_item("flint", maxi(1, int(round((1.5 if is_pick else 0.9) * total_m * 0.65))))
 			if bool(res_node.get_meta("is_spore", false)):
 				GameState.add_item("biolume_spore", 1)
 			else:
@@ -3472,10 +3631,10 @@ func harvest_nearby_nodes(center: Vector3, radius: float, dino_power: String) ->
 			var b_mult := (3.4 if dino_power == "stego" else 2.8) if is_flora_fiber else 2.2
 			hit_resource_node(n3, "stone_hatchet", b_mult)
 			count += 1
-		elif dino_power in ["ankylo_club", "ankylo"] and rtype in ["rock", "metal_vein", "crystal_outcrop"]:
+		elif dino_power in ["ankylo_club", "ankylo"] and rtype in ["rock", "flint_deposit", "metal_vein", "crystal_outcrop"]:
 			hit_resource_node(n3, "metal_pick", 3.0 if dino_power == "ankylo" else 2.2)
 			count += 1
-		elif dino_power in ["horn_smash", "rex", "woolly_rhino", "spino"] and (is_flora_fiber or rtype in ["tree", "rock"]):
+		elif dino_power in ["horn_smash", "rex", "woolly_rhino", "spino"] and (is_flora_fiber or rtype in ["tree", "rock", "flint_deposit"]):
 			hit_resource_node(n3, "stone_hatchet", 2.4)
 			count += 1
 		elif dino_power == "raptor" and is_flora_fiber:
@@ -4005,7 +4164,7 @@ func steal_wild_nest_egg(nest_node: Node3D, thief: Node3D) -> bool:
 		vis.visible = false
 	_refresh_wild_nest_label(nest_node)
 
-	SoundFX.play_3d("predator_growl", nest_node.global_position + Vector3(0, 1.5, 0), 1.5, 0.78, 88.0)
+	SoundFX.play_3d("predator_growl", nest_node.global_position + Vector3(0, 1.5, 0), -4.5, 0.78, 72.0)
 	var enraged_cnt := 0
 	if is_instance_valid(thief):
 		for node in get_tree().get_nodes_in_group("creatures"):

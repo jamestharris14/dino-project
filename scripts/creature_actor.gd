@@ -302,7 +302,7 @@ func take_damage_and_torpor(dmg: float, torpor_add: float, attacker: Node3D = nu
 			(attacker as CreatureActor).health = maxf(1.0, (attacker as CreatureActor).health - dmg * 0.20)
 
 	health = maxf(0.0, health - final_dmg)
-	SoundFX.play_3d("hit_flesh", global_position + Vector3(0, 1.15, 0), -2.5, randf_range(0.90, 1.12), 44.0)
+	SoundFX.play_3d("hit_flesh", global_position + Vector3(0, 1.15, 0), -7.5, randf_range(0.92, 1.08), 36.0)
 	if final_dmg >= 0.5:
 		var is_player_hit := is_instance_valid(attacker) and attacker.is_in_group("player")
 		var jitter := Vector3(randf_range(-0.22, 0.22), 1.85, randf_range(-0.22, 0.22))
@@ -350,7 +350,7 @@ func fall_unconscious() -> void:
 	velocity.z = 0.0
 	if is_instance_valid(rider) and rider.has_method("dismount"):
 		rider.dismount()
-	SoundFX.play_3d("torpor_ko", global_position + Vector3(0, 1.2, 0), -1.5, 1.0, 56.0)
+	SoundFX.play_3d("torpor_ko", global_position + Vector3(0, 1.2, 0), -5.5, 1.0, 48.0)
 	GameState.combat_number_spawned.emit(global_position + Vector3(0, 2.75, 0), "💤 KNOCKED OUT!", Color("#7ef7ff"), 1.25)
 	GameState.toast_requested.emit("%s knocked unconscious! Approach & press E to feed & tame!" % str(dna.get("nickname", "Dinosaur")))
 	update_nameplate_text()
@@ -527,7 +527,7 @@ func _produce_forage_tick() -> void:
 	match species_id:
 		"ankylo":
 			_add_forage_item("stone", randi_range(3, 5))
-			_add_forage_item("flint", randi_range(2, 4))
+			_add_forage_item("flint", randi_range(3, 6))
 			_add_forage_item("metal_ore", randi_range(2, 3))
 			if randf() < 0.35:
 				_add_forage_item("crystal", 1)
@@ -550,6 +550,8 @@ func _produce_forage_tick() -> void:
 			_add_forage_item("thatch", randi_range(3, 5))
 			_add_forage_item("berries", randi_range(2, 4))
 			_add_forage_item("fiber", randi_range(2, 3))
+			if randf() < 0.65:
+				_add_forage_item("flint", randi_range(1, 3))
 		_:
 			# Carnivores & Pteranodons hunt small critters & scavenge nearby!
 			_add_forage_item("raw_meat", randi_range(2, 4))
@@ -728,7 +730,7 @@ func perform_secondary_ability() -> void:
 		stamina -= 24.0
 		attack_cooldown = 1.30
 		stomp_anim = 0.68
-		SoundFX.play_3d("stone_mine", global_position, 1.5, 0.55, 68.0)
+		SoundFX.play_3d("stone_mine", global_position, -4.0, 0.62, 56.0)
 		var stomp_dmg := Genome.melee_damage(dna) * 1.18
 		for node in get_tree().get_nodes_in_group("creatures"):
 			if node == self or not (node is CreatureActor): continue
@@ -1061,7 +1063,7 @@ func step_ai(delta: float) -> void:
 				_warned_aggro = true
 				if species_id in ["raptor", "rex", "spino"]:
 					var gr_pitch := 0.72 if species_id in ["rex", "spino"] else 1.18
-					SoundFX.play_3d("predator_growl", global_position + Vector3(0, 1.4, 0), -1.0, gr_pitch, 52.0)
+					SoundFX.play_3d("predator_growl", global_position + Vector3(0, 1.4, 0), -6.0, gr_pitch, 46.0)
 			var full_gap := aggro_target.global_position - global_position
 			var vert_diff := full_gap.y
 			var gap := Vector3(full_gap.x, 0.0, full_gap.z)

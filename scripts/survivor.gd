@@ -48,6 +48,7 @@ var mount_cam_dist := 5.5
 # Snap-grid Homestead Building State
 var build_yaw_steps := 0
 var build_fine_yaw := 0.0
+var build_preview_active := true
 var ghost_preview: MeshInstance3D = null
 var ghost_dir_marker: MeshInstance3D = null
 var ghost_mat := StandardMaterial3D.new()
@@ -227,9 +228,11 @@ func current_item_id() -> String:
 
 func select_hotbar_slot(idx: int) -> void:
 	active_slot = clampi(idx, 0, 7)
+	build_preview_active = true
 	spyglass_zoom = false
 	is_monocular_scoped = false
 	scope_blend = 0.0
+	fp_tool_holder.visible = true
 	refresh_held_tool_visual()
 
 func assign_item_to_hotbar(item_id: String, slot_idx := -1) -> void:
@@ -267,6 +270,10 @@ func _on_inventory_changed() -> void:
 
 func refresh_held_tool_visual() -> void:
 	var item_id := current_item_id()
+	var cur_cat: String = str(GameState.ITEM_INFO.get(item_id, {}).get("cat", ""))
+	if cur_cat != "Structure":
+		build_preview_active = true
+	fp_tool_holder.visible = (cur_cat != "Structure" or build_preview_active)
 	if item_id == shown_tool_id:
 		return
 	shown_tool_id = item_id
@@ -485,6 +492,11 @@ func rotate_held_structure(step_dir: int, coarse := false) -> bool:
 	var cat: String = str(GameState.ITEM_INFO.get(item_id, {}).get("cat", ""))
 	if cat != "Structure":
 		return false
+	if not build_preview_active:
+		if not coarse:
+			return false
+		build_preview_active = true
+		fp_tool_holder.visible = true
 	var is_grid_ortho := item_id in ["foundation", "roof", "ramp", "wall", "window_wall", "fence", "doorway"]
 	if is_grid_ortho:
 		build_yaw_steps = posmod(build_yaw_steps + step_dir, 4)
@@ -493,7 +505,7 @@ func rotate_held_structure(step_dir: int, coarse := false) -> bool:
 		var step_ang := (PI * 0.25) if coarse else (PI / 12.0) # 15 deg per scroll notch, 45 deg on Q/R!
 		build_fine_yaw = fposmod(build_fine_yaw + float(step_dir) * step_ang, TAU)
 		build_yaw_steps = posmod(int(round(build_fine_yaw / (PI * 0.5))), 4)
-	SoundFX.play_2d("ui_click", -9.5, 1.30 if step_dir > 0 else 1.16)
+	SoundFX.play_2d("ui_click", -12.5, 1.24 if step_dir > 0 else 1.12)
 	update_ghost_building_preview()
 	return true
 
@@ -517,16 +529,20 @@ func handle_primary_use() -> void:
 	var item_id := current_item_id()
 	var cat: String = str(GameState.ITEM_INFO.get(item_id, {}).get("cat", ""))
 
-	# 1. Place Homestead / Tech Structure on snap-grid!
+	# 1. Place Homestead / Tech Structure on snap-grid (only while build preview outline is active!)
 	if cat == "Structure" and is_instance_valid(world_ref):
-		var place_xform := compute_build_transform(item_id)
-		if GameState.remove_item(item_id, 1):
-			world_ref.place_structure(item_id, place_xform)
-			GameState.grant_xp(12.0)
-			action_cooldown = 0.28
-			swing_anim = 0.30
-			GameState.toast_requested.emit("Placed %s!" % str(GameState.ITEM_INFO[item_id]["name"]))
-		return
+		if not build_preview_active:
+			item_id = ""
+			cat = ""
+		else:
+			var place_xform := compute_build_transform(item_id)
+			if GameState.remove_item(item_id, 1):
+				world_ref.place_structure(item_id, place_xform)
+				GameState.grant_xp(12.0)
+				action_cooldown = 0.28
+				swing_anim = 0.30
+				GameState.toast_requested.emit("Placed %s!" % str(GameState.ITEM_INFO[item_id]["name"]))
+			return
 
 	# 2. Consume Food item on hotbar!
 	if cat == "Food":
@@ -538,7 +554,7 @@ func handle_primary_use() -> void:
 		if GameState.remove_item("bola", 1):
 			action_cooldown = 0.55
 			swing_anim = 0.40
-			SoundFX.play_2d("spear_thrust", -4.5, 0.86)
+			SoundFX.play_2d("spear_thrust", -9.5, 0.88)
 			fire_bola_projectile()
 		return
 
@@ -575,7 +591,7 @@ func handle_primary_use() -> void:
 		GameState.remove_item(chosen_arrow, 1)
 		action_cooldown = 0.78 if item_id == "crossbow" else 0.58
 		swing_anim = 0.36
-		SoundFX.play_2d("bow_twang", -3.5, 0.88 if item_id == "crossbow" else 1.04)
+		SoundFX.play_2d("bow_twang", -8.5, 0.90 if item_id == "crossbow" else 1.02)
 		fire_arrow_projectile(item_id == "crossbow", chosen_arrow)
 		return
 
@@ -586,7 +602,7 @@ func handle_primary_use() -> void:
 			return
 		action_cooldown = 0.95
 		swing_anim = 0.34
-		SoundFX.play_2d("rifle_crack", -2.5, 1.0)
+		SoundFX.play_2d("rifle_crack", -7.5, 1.0)
 		fire_tranq_dart_projectile()
 		return
 
@@ -594,14 +610,17 @@ func handle_primary_use() -> void:
 	var is_spear_atk := item_id in ["spear", "metal_spear"]
 	action_cooldown = 0.42 if is_spear_atk else 0.40
 	swing_anim = SPEAR_STAB_DURATION if is_spear_atk else 0.36
-	SoundFX.play_2d("spear_thrust", -4.5, 1.08 if is_spear_atk else 0.94)
 	var reach := 4.8 if item_id == "metal_spear" else (4.4 if item_id == "spear" else 3.6)
 	var hit := raycast_from_camera(reach, 7)
 	if hit.is_empty():
+		SoundFX.play_2d("spear_thrust", -10.5, 1.04 if is_spear_atk else 0.94)
 		return
 	var target := hit["collider"] as Node3D
 	if not is_instance_valid(target):
+		SoundFX.play_2d("spear_thrust", -10.5, 1.04 if is_spear_atk else 0.94)
 		return
+	if not (target is CreatureActor) and not target.is_in_group("resource_nodes"):
+		SoundFX.play_2d("spear_thrust", -11.0, 1.02 if is_spear_atk else 0.92)
 
 	if target is CreatureActor:
 		var dino := target as CreatureActor
@@ -634,6 +653,15 @@ func handle_secondary_use(pressed: bool) -> void:
 			mounted_dino.perform_secondary_ability()
 		return
 	var item_id := current_item_id()
+	var cat: String = str(GameState.ITEM_INFO.get(item_id, {}).get("cat", ""))
+	if cat == "Structure":
+		if pressed:
+			build_preview_active = not build_preview_active
+			fp_tool_holder.visible = build_preview_active
+			SoundFX.play_2d("ui_click", -13.0, 1.12 if build_preview_active else 0.88)
+			update_ghost_building_preview()
+			update_look_prompts()
+		return
 	if item_id == "spyglass":
 		spyglass_zoom = pressed
 	elif pressed and item_id in ["bow", "crossbow", "longneck_rifle"]:
@@ -719,7 +747,7 @@ func handle_interact() -> void:
 		world_ref.interact_structure(col)
 		return
 
-	if col.is_in_group("resource_nodes") and str(col.get_meta("res_type", "")) in ["bush", "reed_clump", "fiber_fern"] and is_instance_valid(world_ref):
+	if col.is_in_group("resource_nodes") and str(col.get_meta("res_type", "")) in ["bush", "reed_clump", "fiber_fern", "flint_deposit"] and is_instance_valid(world_ref):
 		world_ref.hit_resource_node(col, current_item_id())
 
 func handle_demolish() -> void:
@@ -962,7 +990,7 @@ func fire_tranq_dart_projectile() -> void:
 	)
 
 func take_player_damage(dmg: float, attacker: Node3D = null) -> void:
-	SoundFX.play_2d("hit_flesh", -3.0, 0.84)
+	SoundFX.play_2d("hit_flesh", -7.5, 0.86)
 	if is_instance_valid(attacker):
 		GameState.directional_hit_received.emit(attacker.global_position, clampf(dmg / 24.0, 0.35, 1.0))
 	var armor_mult := GameState.get_armor_damage_multiplier()
@@ -1283,7 +1311,7 @@ func update_ghost_building_preview() -> void:
 		return
 	var item_id := current_item_id()
 	var cat: String = str(GameState.ITEM_INFO.get(item_id, {}).get("cat", ""))
-	if cat != "Structure" or ui_open:
+	if cat != "Structure" or not build_preview_active or ui_open:
 		ghost_preview.hide()
 		return
 
@@ -1391,7 +1419,7 @@ func update_look_prompts() -> void:
 
 	var item_id := current_item_id()
 	var cat: String = str(GameState.ITEM_INFO.get(item_id, {}).get("cat", ""))
-	if cat == "Structure":
+	if cat == "Structure" and build_preview_active:
 		var demolish_suffix := ""
 		var b_hit := raycast_from_camera(6.2, 7)
 		if not b_hit.is_empty() and is_instance_valid(b_hit["collider"]) and (b_hit["collider"] as Node3D).is_in_group("structures"):
@@ -1402,20 +1430,20 @@ func update_look_prompts() -> void:
 			var d_xf := compute_build_transform("door")
 			var snapped_frame := world_ref.find_nearest_unoccupied_doorway(d_xf.origin, 0.6)
 			if is_instance_valid(snapped_frame):
-				prompt_text = "Building Timber Cabin Door (✓ Snapped to Doorway!)  •  [LMB] Install" + demolish_suffix
+				prompt_text = "Building Timber Cabin Door (✓ Snapped to Doorway!)  •  [LMB] Install  •  [RMB] Stop Placing" + demolish_suffix
 			else:
-				prompt_text = "Building Timber Cabin Door  •  Aim at a placed Cabin Doorway [LMB]" + demolish_suffix
+				prompt_text = "Building Timber Cabin Door  •  Aim at a placed Cabin Doorway [LMB]  •  [RMB] Stop Placing" + demolish_suffix
 		elif item_id == "dino_gate" and is_instance_valid(world_ref):
 			var g_xf := compute_build_transform("dino_gate")
 			var snapped_gf := world_ref.find_nearest_unoccupied_dino_gateframe(g_xf.origin, 0.8)
 			if is_instance_valid(snapped_gf):
-				prompt_text = "Building Double Dino Paddock Gate (✓ Snapped to Gateframe!)  •  [LMB] Install" + demolish_suffix
+				prompt_text = "Building Double Dino Paddock Gate (✓ Snapped to Gateframe!)  •  [LMB] Install  •  [RMB] Stop Placing" + demolish_suffix
 			else:
-				prompt_text = "Building Double Dino Paddock Gate  •  Aim at a placed Timber Dino Gateframe [LMB]" + demolish_suffix
+				prompt_text = "Building Double Dino Paddock Gate  •  Aim at a placed Timber Dino Gateframe [LMB]  •  [RMB] Stop Placing" + demolish_suffix
 		else:
 			var is_ortho_g := item_id in ["foundation", "roof", "ramp", "wall", "window_wall", "fence", "doorway"]
 			var cur_deg := posmod(int(round(rad_to_deg(float(build_yaw_steps) * (PI * 0.5) if is_ortho_g else build_fine_yaw))), 360)
-			prompt_text = "Building %s (%d°)  •  [LMB] Place  •  [Scroll / Q / R] Rotate  •  [1–8] Slot%s" % [
+			prompt_text = "Building %s (%d°)  •  [LMB] Place  •  [RMB] Stop Placing  •  [Scroll / Q / R] Rotate%s" % [
 				str(GameState.ITEM_INFO[item_id]["name"]), cur_deg, demolish_suffix
 			]
 		return
@@ -1424,6 +1452,8 @@ func update_look_prompts() -> void:
 	if near_hit.is_empty():
 		if is_swimming:
 			prompt_text = "🌊 Swimming  •  [WASD + Look] Swim/Dive  •  [Space] Surface / Climb Shore  •  [Ctrl/C] Dive"
+		elif cat == "Structure" and not build_preview_active:
+			prompt_text = "%s (Build Outline Hidden)  •  [RMB] Resume Placing" % str(GameState.ITEM_INFO[item_id]["name"])
 		return
 	var col := near_hit["collider"] as Node3D
 	if not is_instance_valid(col):

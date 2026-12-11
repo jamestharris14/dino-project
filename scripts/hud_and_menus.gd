@@ -86,9 +86,8 @@ var recipe_grid := GridContainer.new()
 var craft_inspector_icon := TextureRect.new()
 var craft_inspector_title := RichTextLabel.new()
 var craft_ingredients_row := HBoxContainer.new()
+var craft_prompt_lbl := Label.new()
 var craft_one_btn := Button.new()
-var craft_five_btn := Button.new()
-var craft_max_btn := Button.new()
 
 # Page 2: Visual Engram Unlocks Matrix
 var engram_points_banner := RichTextLabel.new()
@@ -614,7 +613,7 @@ func build_survivor_terminal() -> void:
 
 	var cr_hdr := HBoxContainer.new()
 	var cr_title := Label.new()
-	cr_title.text = "CRAFTING RECIPES  (Learned Engrams)"
+	cr_title.text = "CRAFTING RECIPES  (Click Recipe • Press [E] to Craft)"
 	cr_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	cr_title.add_theme_font_size_override("font_size", 13)
 	cr_title.add_theme_color_override("font_color", Color("#87e8ff"))
@@ -678,20 +677,16 @@ func build_survivor_terminal() -> void:
 	craft_btns.alignment = BoxContainer.ALIGNMENT_END
 	craft_btns.add_theme_constant_override("separation", 10)
 
-	craft_one_btn.text = "🔨 Craft ×1"
-	craft_one_btn.custom_minimum_size = Vector2(140, 36)
+	craft_prompt_lbl.text = "Click a recipe above, then press [E] to craft."
+	craft_prompt_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	craft_prompt_lbl.add_theme_font_size_override("font_size", 12)
+	craft_prompt_lbl.add_theme_color_override("font_color", Color("#9ef7ad"))
+	craft_btns.add_child(craft_prompt_lbl)
+
+	craft_one_btn.text = "🔨 Craft  [E]"
+	craft_one_btn.custom_minimum_size = Vector2(156, 36)
 	craft_one_btn.pressed.connect(func(): _craft_selected_batches(1))
 	craft_btns.add_child(craft_one_btn)
-
-	craft_five_btn.text = "🔨 Craft ×5"
-	craft_five_btn.custom_minimum_size = Vector2(125, 36)
-	craft_five_btn.pressed.connect(func(): _craft_selected_batches(5))
-	craft_btns.add_child(craft_five_btn)
-
-	craft_max_btn.text = "🔨 Craft Max"
-	craft_max_btn.custom_minimum_size = Vector2(125, 36)
-	craft_max_btn.pressed.connect(func(): _craft_selected_batches(999))
-	craft_btns.add_child(craft_max_btn)
 	wb_vb.add_child(craft_btns)
 	right_pane.add_child(wb_card)
 
@@ -2236,6 +2231,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				open_survivor_terminal(0)
 			get_viewport().set_input_as_handled()
+		elif ke.keycode == KEY_E and crafting_modal.visible and current_terminal_tab == 0:
+			_craft_selected_via_hotkey()
+			get_viewport().set_input_as_handled()
 		elif ke.keycode == KEY_E and chest_modal.visible:
 			close_all_modals()
 			get_viewport().set_input_as_handled()
@@ -2803,18 +2801,17 @@ func _build_recipe_tile(rec: Dictionary) -> Control:
 	nm.add_theme_color_override("font_color", Color("#eaf7f0") if max_b > 0 else Color("#95a6a0"))
 	box.add_child(nm)
 
+	cell.tooltip_text = "%s\nClick to select • Press [E] to craft" % str(info["name"])
 	cell.gui_input.connect(func(ev: InputEvent):
 		if ev is InputEventMouseButton and ev.pressed:
 			var mb := ev as InputEventMouseButton
 			if mb.button_index == MOUSE_BUTTON_LEFT:
 				selected_recipe_id = rid
-				if mb.double_click and max_b > 0:
-					GameState.craft_recipe(rid, 1)
+				SoundFX.play_2d("ui_click", -14.0, 1.15)
 				populate_inventory_and_crafting()
 			elif mb.button_index == MOUSE_BUTTON_RIGHT and max_b > 0:
 				selected_recipe_id = rid
-				GameState.craft_recipe(rid, 1)
-				populate_inventory_and_crafting()
+				_craft_selected_batches(1)
 	)
 	return cell
 
@@ -2823,10 +2820,10 @@ func _refresh_selected_recipe_workbench() -> void:
 	var rec := GameState.get_recipe(selected_recipe_id)
 	if rec.is_empty():
 		craft_inspector_icon.texture = null
-		craft_inspector_title.text = "Select an unlocked recipe tile above to craft."
+		craft_inspector_title.text = "Select an unlocked recipe tile above, then press [E] to craft."
+		craft_prompt_lbl.text = "Click any unlocked recipe tile above to select it."
+		craft_prompt_lbl.add_theme_color_override("font_color", Color("#9ab5ad"))
 		craft_one_btn.disabled = true
-		craft_five_btn.disabled = true
-		craft_max_btn.disabled = true
 		return
 
 	var rid := str(rec["id"])
@@ -2868,13 +2865,31 @@ func _refresh_selected_recipe_workbench() -> void:
 
 	var max_b := GameState.max_craftable_batches(rec)
 	craft_one_btn.disabled = (max_b < 1)
-	craft_five_btn.disabled = (max_b < 1)
-	craft_max_btn.disabled = (max_b < 1)
-	craft_max_btn.text = "🔨 Craft Max (%d)" % maxi(1, max_b)
+	var yld_txt := (" (×%d)" % yld) if yld > 1 else ""
+	craft_one_btn.text = "🔨 Craft%s  [E]" % yld_txt
+	if max_b >= 1:
+		craft_prompt_lbl.text = "Press [E] to craft 1%s  •  %d craftable" % [yld_txt, max_b]
+		craft_prompt_lbl.add_theme_color_override("font_color", Color("#9ef7ad"))
+	else:
+		craft_prompt_lbl.text = "Gather missing ingredients shown above to craft."
+		craft_prompt_lbl.add_theme_color_override("font_color", Color("#e29b92"))
 
-func _craft_selected_batches(batches: int) -> void:
+func _craft_selected_via_hotkey() -> void:
+	if selected_recipe_id.is_empty():
+		return
+	var rec := GameState.get_recipe(selected_recipe_id)
+	if rec.is_empty():
+		return
+	if not _craft_selected_batches(1):
+		var nm := str(GameState.ITEM_INFO.get(selected_recipe_id, {}).get("name", selected_recipe_id))
+		GameState.toast_requested.emit("Missing ingredients to craft %s!" % nm)
+
+func _craft_selected_batches(batches: int) -> bool:
 	if GameState.craft_recipe(selected_recipe_id, batches):
+		SoundFX.play_2d("pickup", -10.5, 1.06)
 		populate_inventory_and_crafting()
+		return true
+	return false
 
 # ==============================================================================
 # POPULATE PAGE 2: ENGRAM UNLOCKS MATRIX (LEVEL-UP POINTS!)

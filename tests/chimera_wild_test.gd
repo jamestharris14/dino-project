@@ -14,7 +14,41 @@ func assert_true(cond: bool, msg: String) -> void:
 func _ready() -> void:
 	call_deferred("_run_suite")
 
+const USER_PATHS_TO_PRESERVE: Array[String] = [
+	"user://chimera_graphics.cfg",
+]
+const SANDBOX_TEST_FILES: Array[String] = [
+	"user://_test_sandbox_settings.cfg",
+	"user://_test_sandbox_autosave.json",
+	"user://_test_sandbox_slot_1.json",
+	"user://_test_sandbox_slot_2.json",
+	"user://_test_sandbox_slot_3.json",
+]
+
+func _snapshot_user_files() -> Dictionary:
+	GameState.active_settings_cfg_path = "user://_test_sandbox_settings.cfg"
+	GameState.active_save_prefix = "user://_test_sandbox"
+	var snap: Dictionary = {}
+	for p in USER_PATHS_TO_PRESERVE:
+		if FileAccess.file_exists(p):
+			snap[p] = FileAccess.get_file_as_bytes(p)
+	return snap
+
+func _restore_user_files(snap: Dictionary) -> void:
+	for sp in SANDBOX_TEST_FILES:
+		if FileAccess.file_exists(sp):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(sp))
+	for p in USER_PATHS_TO_PRESERVE:
+		if snap.has(p):
+			var f := FileAccess.open(p, FileAccess.WRITE)
+			if f != null:
+				f.store_buffer(snap[p])
+				f.close()
+		elif FileAccess.file_exists(p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
+
 func _run_suite() -> void:
+	var _user_files_backup := _snapshot_user_files()
 	print("=== CHIMERA WILD PROTOTYPE VERIFICATION SUITE ===")
 	var main_packed := load("res://main.tscn") as PackedScene
 	assert_true(main_packed != null, "res://main.tscn loads cleanly without GDScript parse errors")
@@ -1341,6 +1375,70 @@ func _run_suite() -> void:
 	assert_true(dropped_ok and rec_cnt > 0 and GameState.count_item("metal_spear") == pre_pike_cnt and get_tree().get_nodes_in_group("death_packs").is_empty(),
 		"Milestone 1.1: Survival Mode drops a glowing 3D Lost Expedition Pack Beacon on death & recovers all %d items cleanly with [E]!" % rec_cnt)
 
+	# Verify Expanded Flint Deposits, RMB Build-Preview Outline Toggle, Press-[E] Crafting & Softened Spatial Audio!
+	var flint_dep_cnt := 0
+	var sample_flint_dep: Node3D = null
+	var sample_vein_node: Node3D = null
+	for fn_n in get_tree().get_nodes_in_group("resource_nodes"):
+		if fn_n is Node3D:
+			var f_rt := str((fn_n as Node3D).get_meta("res_type", ""))
+			if f_rt == "flint_deposit":
+				flint_dep_cnt += 1
+				if sample_flint_dep == null:
+					sample_flint_dep = fn_n as Node3D
+			elif f_rt == "metal_vein" and sample_vein_node == null:
+				sample_vein_node = fn_n as Node3D
+	var fl_b0 := GameState.count_item("flint")
+	if sample_flint_dep != null:
+		world.hit_resource_node(sample_flint_dep, "")
+	var fl_b1 := GameState.count_item("flint")
+	if sample_vein_node != null:
+		world.hit_resource_node(sample_vein_node, "stone_pick")
+	var fl_b2 := GameState.count_item("flint")
+	assert_true(flint_dep_cnt >= 120 and fl_b1 >= fl_b0 + 3 and fl_b2 >= fl_b1 + 1,
+		"Expanded Flint sources active (%d Flint/Obsidian outcrops spawned; hand-gather +%d Flint, ore vein +%d Flint)!" % [
+			flint_dep_cnt, fl_b1 - fl_b0, fl_b2 - fl_b1
+		])
+
+	# Test [RMB] Right-Click Toggle to stop showing building outline without switching hotbar slots!
+	GameState.add_item("foundation", 2)
+	survivor.assign_item_to_hotbar("foundation", 6)
+	survivor.select_hotbar_slot(6)
+	survivor.update_ghost_building_preview()
+	var ghost_vis_initial := survivor.ghost_preview.visible and survivor.build_preview_active
+	survivor.handle_secondary_use(true) # Right-click hides outline & stops placing
+	var fnd_cnt_before := GameState.count_item("foundation")
+	survivor.action_cooldown = 0.0
+	survivor.handle_primary_use() # Left-click while outline hidden must NOT place foundation!
+	var ghost_hidden_ok := (not survivor.ghost_preview.visible) and (not survivor.build_preview_active) and (GameState.count_item("foundation") == fnd_cnt_before) and (survivor.active_slot == 6)
+	survivor.handle_secondary_use(true) # Right-click again resumes building preview on same slot!
+	var ghost_resumed_ok := survivor.ghost_preview.visible and survivor.build_preview_active and (survivor.active_slot == 6)
+	survivor.select_hotbar_slot(0)
+	assert_true(ghost_vis_initial and ghost_hidden_ok and ghost_resumed_ok,
+		"Right-click [RMB] toggles building placement outline off/on without switching hotbar slot & prevents accidental placement!")
+
+	# Test Selecting Recipe + Pressing [E] to Craft 1 in Inventory Modal!
+	GameState.add_item("wood", 10)
+	GameState.add_item("stone", 10)
+	GameState.add_item("flint", 10)
+	hud.open_survivor_terminal(0)
+	hud.selected_recipe_id = "torch"
+	hud.populate_inventory_and_crafting()
+	var torch_c0 := GameState.count_item("torch")
+	var ev_craft_e := InputEventKey.new()
+	ev_craft_e.keycode = KEY_E
+	ev_craft_e.pressed = true
+	hud._unhandled_input(ev_craft_e)
+	var torch_c1 := GameState.count_item("torch")
+	hud.close_all_modals()
+	assert_true(torch_c1 == torch_c0 + 1,
+		"Inventory Crafting UI crafts 1 of selected recipe on [E] key press (%d -> %d)!" % [torch_c0, torch_c1])
+
+	# Verify Softened Audio Synthesizer & Capped 3D Near-Field Gain!
+	assert_true(SoundFX.streams.has("bush_rustle") and SoundFX.streams.has("pickup") and SoundFX.streams.has("eat")
+		and SoundFX.pool_3d.size() > 0 and SoundFX.pool_3d[0].unit_size <= 3.0 and SoundFX.pool_3d[0].max_db <= -4.0,
+		"SoundFX library synthesizes softened low-pass Foley streams with capped 3D near-field attenuation!")
+
 	# 5. Verify Full World Save & Load Persistence (Slot 3)
 	survivor.global_position = Vector3(12.5, world.elevation(12.5, 24.0) + 0.3, 24.0)
 	var saved_lv := GameState.player_level
@@ -1425,5 +1523,6 @@ func _run_suite() -> void:
 			survivor.health, survivor.max_health
 		])
 
+	_restore_user_files(_user_files_backup)
 	print("=== SUITE COMPLETE: %d / %d CHECKS PASSED (%d FAILURES) ===" % [checks - failures, checks, failures])
 	get_tree().quit(1 if failures > 0 else 0)

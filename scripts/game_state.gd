@@ -24,6 +24,8 @@ const STAM_PER_STAT_POINT := 20.0
 const WEIGHT_PER_STAT_POINT := 55.0
 const SPEED_PER_STAT_POINT := 0.06
 const SETTINGS_CFG_PATH := "user://chimera_settings.cfg"
+var active_settings_cfg_path := SETTINGS_CFG_PATH
+var active_save_prefix := "user://chimera_wild"
 
 const ITEM_WEIGHTS := {
 	"berries": 0.05, "sweet_berries": 0.05, "narcoberries": 0.05,
@@ -48,12 +50,12 @@ const ITEM_INFO := {
 	# Raw Gathered & Hunted Resources
 	"wood": {"name": "Wood", "short": "Wood", "cat": "Resource", "desc": "Sturdy primeval timber harvested from trees."},
 	"thatch": {"name": "Thatch", "short": "Thatch", "cat": "Resource", "desc": "Fibrous bark & frond thatch for roofing, kindling & arrows."},
-	"fiber": {"name": "Plant Fiber", "short": "Fiber", "cat": "Resource", "desc": "Tough woven plant fibers gathered from berry shrubs, shoreline cattail reeds, giant bracken ferns & palm/tree bark."},
-	"stone": {"name": "Stone", "short": "Stone", "cat": "Resource", "desc": "Fractured fieldstone used in tools, walls & furnaces."},
-	"flint": {"name": "Flint", "short": "Flint", "cat": "Resource", "desc": "Sharp chipped flint knapped from boulders with a Pick."},
-	"metal_ore": {"name": "Raw Metal Ore", "short": "Metal Ore", "cat": "Resource", "desc": "Heavy iron-rich ore mined from golden basalt seams. Smelt in a Refining Forge."},
-	"metal_ingot": {"name": "Refined Metal Ingot", "short": "Metal Ingot", "cat": "Resource", "desc": "Forged iron bar used for Tier-2 metal tools, weapons, saddles & Tier-3 bio-labs."},
-	"crystal": {"name": "Primeval Crystal", "short": "Crystal", "cat": "Mutagen", "desc": "Prismatic crystal lens & mutagen catalyst (evolves Ankylo Bone-Club Tails)."},
+	"fiber": {"name": "Fiber", "short": "Fiber", "cat": "Resource", "desc": "Plant fibers gathered from berry bushes, reeds, ferns & palm trees."},
+	"stone": {"name": "Stone", "short": "Stone", "cat": "Resource", "desc": "Fieldstone used in tools, walls & furnaces."},
+	"flint": {"name": "Flint", "short": "Flint", "cat": "Resource", "desc": "Sharp chipped flint gathered from flint rocks, obsidian & boulders."},
+	"metal_ore": {"name": "Metal Ore", "short": "Metal Ore", "cat": "Resource", "desc": "Heavy iron ore mined from metal veins. Smelt in a Refining Forge."},
+	"metal_ingot": {"name": "Metal Ingot", "short": "Metal Ingot", "cat": "Resource", "desc": "Forged iron bar used for Tier-2 metal tools, weapons, saddles & Tier-3 bio-labs."},
+	"crystal": {"name": "Crystal", "short": "Crystal", "cat": "Mutagen", "desc": "Clear crystal lens & mutagen catalyst (evolves Ankylo Bone-Club Tails)."},
 	"hide": {"name": "Dinosaur Hide", "short": "Hide", "cat": "Resource", "desc": "Thick scaled leather harvested from creatures; essential for saddles & armor."},
 	"keratin": {"name": "Horn Keratin", "short": "Keratin", "cat": "Resource", "desc": "Dense bony horn & scute plates harvested from Pachyrhinos & Rexes."},
 	"narcoberries": {"name": "Narcoberries", "short": "Narcoberry", "cat": "Resource", "desc": "Dark sedative berries used to brew Narcotic Paste."},
@@ -218,7 +220,7 @@ func _ready() -> void:
 
 func load_user_settings() -> void:
 	var cfg := ConfigFile.new()
-	if cfg.load(SETTINGS_CFG_PATH) == OK:
+	if cfg.load(active_settings_cfg_path) == OK:
 		user_settings["mouse_sens"] = clampf(float(cfg.get_value("controls", "mouse_sens", 1.0)), 0.30, 2.50)
 		user_settings["invert_y"] = bool(cfg.get_value("controls", "invert_y", false))
 		user_settings["base_fov"] = clampf(float(cfg.get_value("video", "base_fov", 75.0)), 60.0, 105.0)
@@ -240,7 +242,7 @@ func save_user_settings() -> bool:
 	cfg.set_value("audio", "ambience_vol", float(user_settings["ambience_vol"]))
 	cfg.set_value("gameplay", "dev_hotkey_f9", bool(user_settings["dev_hotkey_f9"]))
 	apply_user_settings()
-	return cfg.save(SETTINGS_CFG_PATH) == OK
+	return cfg.save(active_settings_cfg_path) == OK
 
 func apply_user_settings() -> void:
 	if SoundFX and SoundFX.has_method("set_volumes"):
@@ -566,8 +568,8 @@ func get_structure_refund(struct_id: String) -> Dictionary:
 # ==============================================================================
 func save_path_for_slot(slot_idx: int) -> String:
 	if slot_idx == 0:
-		return "user://chimera_wild_autosave.json"
-	return "user://chimera_wild_slot_%d.json" % clampi(slot_idx, 1, 3)
+		return "%s_autosave.json" % active_save_prefix
+	return "%s_slot_%d.json" % [active_save_prefix, clampi(slot_idx, 1, 3)]
 
 func find_most_recent_save_slot() -> int:
 	var best_slot := -1
