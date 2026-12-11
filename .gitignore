@@ -1,0 +1,14 @@
+# Godot 4+ local editor & import cache (regenerated automatically on first launch)
+.godot/
+
+# Exported builds & temporary scratch files
+builds/
+*.pck
+*.tmp
+*.bak
+tests/_capture_menus.*
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini
